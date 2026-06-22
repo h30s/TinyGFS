@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package pb;
+
+option go_package = "github.com/hsce/tinygfs/pb";
+
+// The Master service handles metadata and control plane operations.
+service Master {
+  // Client -> Master: Get the locations of replicas for a specific chunk.
+
+  // Client -> Master: Create a new file in the namespace.
+  rpc CreateFile(CreateFileRequest) returns (CreateFileResponse);
+
+  // Client -> Master: Find the last chunk of a file to append to.
+  rpc GetLastChunkLocation(GetLastChunkLocationRequest) returns (GetLastChunkLocationResponse);
+
+  // Chunkserver -> Master: Periodic heartbeat.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+}
+
+// The Chunkserver service handles actual data reads and writes.
+service Chunkserver {
+  // Client -> Chunkserver: Read data from a chunk. Can be sent to any replica.
+  rpc ReadChunk(ReadChunkRequest) returns (ReadChunkResponse);
+
+  // Client -> Primary Chunkserver: Append data to a chunk.
+  rpc RecordAppend(RecordAppendRequest) returns (RecordAppendResponse);
+
+  // Primary -> Secondary Chunkserver: Apply a mutation (append) in the specified order.
+  rpc ApplyMutation(ApplyMutationRequest) returns (ApplyMutationResponse);
+
+  // Master -> Chunkserver: Instructs a chunkserver to pull a chunk from another.
+  rpc CloneChunk(CloneChunkRequest) returns (CloneChunkResponse);
+}
+
+//
+// Messages for Master service
+//
+
+message GetChunkLocationRequest {
+  string file_path = 1;
+  int32 chunk_index = 2;
+}
+
+message GetChunkLocationResponse {
+  string chunk_handle = 1;
+  int64 chunk_version = 2;
+  string primary_address = 3;
+  repeated string replica_addresses = 4;
+}
+
+message CreateFileRequest {
+  string file_path = 1;
+}
+
+message CreateFileResponse {
+  bool success = 1;
+  string error_message = 2;
+}
+
+message GetLastChunkLocationRequest {
+  string file_path = 1;
+}
+
+message GetLastChunkLocationResponse {
+  string chunk_handle = 1;
+  int64 chunk_version = 2;
+  string primary_address = 3;
+  repeated string replica_addresses = 4;
+}
+
+// Sent periodically by chunkservers to the master.
+message HeartbeatRequest {
+  string chunkserver_address = 1;
+  repeated ChunkInfo chunks = 2;
+}
+
+message ChunkInfo {
+  string chunk_handle = 1;
+  int64 chunk_version = 2;
+}
+
+message HeartbeatResponse {
+  repeated CloneCommand clone_commands = 1;
+}
+
+message CloneCommand {
+  string chunk_handle = 1;
+  string source_address = 2;
+  int64 chunk_version = 3;
+}
+
+//
+// Messages for Chunkserver service
+//
+
+message ReadChunkRequest {
+  string chunk_handle = 1;
+  int32 offset = 2;
+  int32 length = 3;
+}
+
+message ReadChunkResponse {
+  bytes data = 1;
+  bool eof = 2;
+}
+
+message RecordAppendRequest {
+  string chunk_handle = 1;
+  bytes data = 2;
+  repeated string secondary_addresses = 3;
+  int64 chunk_version = 4;
+}
+
+message RecordAppendResponse {
+  bool success = 1;
+  int32 appended_offset = 2;
+  string error_message = 3;
+}
+
+message ApplyMutationRequest {
+  string chunk_handle = 1;
+  int64 chunk_version = 2;
+  bytes data = 3;
+  int32 offset = 4;
+}
+
+message ApplyMutationResponse {
+  bool success = 1;
+  string error_message = 2;
+}
+
+message CloneChunkRequest {
+  string chunk_handle = 1;
+}
+
+message CloneChunkResponse {
+  bytes data = 1;
+  int64 chunk_version = 2;
+}
